@@ -7,188 +7,225 @@
 # @author: Alexey Khrulenko (alkh@norceresearch.no)
 
 import plotly.graph_objects as go
-# import pandas as pd
+import pandas as pd
 import numpy as np
 import copy
 
-def multiplot(df, vectors, axes={}, x='index', fig = None,
-            write_html=None, renderer=None, **layout_params):
-    ''' configurable multiline plot in Plotly
-    
+def multiplot(df, vectors=None, axes={}, x='index', fig=None,
+              write_html=None, auto_open=False, renderer=None, **layout_params):
+    '''Configurable multi-line/marker plot in Plotly.
+
     Parameters
     ----------
-    df : pd.DataFrame
-        dataframe with data
-        
-    vectors : dict  
-        to specify line properties as plotly dictionaries  
-        For marker properties refer to https://plotly.com/python/marker-style/  
-        For line properties refer to  
-        https://plotly.com/python-api-reference/generated/plotly.graph_objects.scatter.html#plotly.graph_objects.scatter.Line
-        For colors refer to https://developer.mozilla.org/en-US/docs/Web/CSS/named-color
-        Example:         
-        vectors = {  
-            'WWIR_W1':
-            {'yaxis': 'y', 'name': 'rate',  
-             'mode': 'lines+markers',  
-             'marker': {'color': 'royalblue', 'size': 4,  
-                        'symbol': 'circle-open'},  
-             'line': {'width': 2}},  
-            'WBHP_W1':  
-            {'yaxis': 'y3', 'name': 'BHP',  
-             'mode': 'lines',  
-             'line': {'color': 'red'},  
-             'filter': "df['WWIR_W1']>100"}  
-        }  
-        Take a note that 'filter' record may be used to specify filtering   
-        as shown above.  
-        
-    axes : dict  
-        to specify axes properties  
-        For colors refer to https://developer.mozilla.org/en-US/docs/Web/CSS/named-color  
-        Example:       
-        axes = {  
-            'y': {'title': 'rate', 'color': 'dodgerblue'},     
-            'y2': {'title': 'pressure', 'color': 'red'},    
-            'y3': {'title': 'abs(dp/dt)', 'color': 'orange'},       
-        }        
-        
-    x : str, optional  
-        vector to be used as x-argument   
-        if 'index' => df.index is used    
-    
-    fig : plotly figure  
-        plotly figure to be used to add traces (see example below)   
-        
-    renderer : str, optional    
-         to immidiately render the plot, options:    
-         * 'browser' - in browser    
-         * 'jupyterlab' inline in jupyterlab    
-         
-    write_html : str, None, optional  
-        path to save html with the chart  
-    
-    layout_params : dict, optional  
-        plotly layout parameters (refer plotly.com) to overwrite default ones  
-        Example:    
-        dict(font_size=16, template='plotly_white', title='all-in-one chart',  
-             legend=dict(yanchor="middle", y=0.5, xanchor="center", x=1.07,  
-             groupclick="toggleitem"))        
-    
-    Returns  
-    -------  
-    plotly figure  
-        
-    Example  
-    --------
-    vd1 = {  
-        'WWIR_W1': {'axis': 'y', 'name': 'rate',  
-                    'mode': 'lines',  
-                    'marker': {'color': 'royalblue', 'size': 6, 'symbol': 'circle-open'},  
-                    'line': {'width': 2},  
-                    'filter': "df["WWIR_W1"]>0"    # filter can be used  
-                    },  
-         }  
-    ad1 = {'y': {'title': 'rate', 'color': 'dodgerblue'}}  
-    fig = aw_multiplot_(R_[0],x='index', vd=vd1, ad=ad1)
+    df : pd.DataFrame or pd.Series
+        Data to plot. If a Series is passed it is converted to a single-column
+        DataFrame whose column name becomes the trace name.
 
-    vd2 = {  
-        'WBHP_W1': {'axis': 'y2',  'mode': 'lines',  
-                    'name': 'BHP','color': 'red',   
-                    'line': {'color': 'red'},}  
-         }  
-    ad2 = {'y2': {'title': 'pressure', 'color': 'red'}}  
-    fig = aw_multiplot_(R_[0],x='index', vd=vd2, ad=ad2, renderer='browser', fig=fig)  
-    fig   
+    vectors : dict or None, optional
+        Mapping of column names to Plotly trace-property dicts.
+        When None (default) every column of *df* is plotted as markers on
+        the primary y-axis ('y') with default styling.  The generated
+        ``vectors`` and ``axes`` dicts are printed so they can be copied and
+        customised.
+
+        Supported keys per trace (in addition to standard Plotly Scatter
+        properties):
+
+        * ``'yaxis'``: target axis, e.g. ``'y'``, ``'y2'``, ``'y3'``, ``'y4'``
+          (alias ``'axis'`` accepted for back-compatibility)
+        * ``'name'``: legend label (defaults to column name)
+        * ``'filter'``: string expression evaluated with ``eval()`` to
+          filter rows, e.g. ``"df['col'] > 0"``
+
+        For marker properties see
+        https://plotly.com/python/marker-style/
+        For line properties see
+        https://plotly.com/python-api-reference/generated/plotly.graph_objects.scatter.html
+
+        Example::
+
+            vectors = {
+                'WWIR_W1': {
+                    'yaxis': 'y', 'name': 'rate',
+                    'mode': 'lines+markers',
+                    'marker': {'color': 'royalblue', 'size': 4,
+                               'symbol': 'circle-open'},
+                    'line': {'width': 2},
+                },
+                'WBHP_W1': {
+                    'yaxis': 'y3', 'name': 'BHP',
+                    'mode': 'lines',
+                    'line': {'color': 'red'},
+                    'filter': "df['WWIR_W1'] > 100",
+                },
+            }
+
+    axes : dict, optional
+        Mapping of axis keys (``'y'``, ``'y2'``, ``'y3'``, ``'y4'``) to
+        Plotly yaxis-property dicts.  At minimum supply ``'title'`` and/or
+        ``'color'``; the latter is applied to both the tick font and the
+        title font automatically.
+
+        Example::
+
+            axes = {
+                'y':  {'title': 'rate',       'color': 'dodgerblue'},
+                'y2': {'title': 'pressure',   'color': 'red'},
+                'y3': {'title': 'abs(dp/dt)', 'color': 'orange'},
+            }
+
+    x : str, optional
+        Column to use as the x-axis.  Pass ``'index'`` (default) to use
+        ``df.index``.
+
+    fig : plotly.graph_objects.Figure or None, optional
+        Existing figure to add traces to.  A deep copy is made so the
+        original is not modified.
+
+    write_html : str or None, optional
+        File path at which to save an interactive HTML file.
+
+    auto_open : bool, optional
+        When *write_html* is set, pass ``auto_open=True`` to open the saved
+        file in the default browser automatically.  Default ``False``.
+
+    renderer : str or None, optional
+        Renderer passed to ``fig.show()``.  Common values:
+        ``'browser'``, ``'jupyterlab'``.
+
+    **layout_params
+        Any additional Plotly layout keyword arguments that override the
+        defaults set by this function.  Example::
+
+            multiplot(df, font_size=16, title='My chart',
+                      legend=dict(yanchor='top', y=0.99))
+
+    Returns
+    -------
+    plotly.graph_objects.Figure
+
+    Examples
+    --------
+    Basic usage - overlay two traces on separate axes:
+
+        vd1 = {
+            'WWIR_W1': {
+                'yaxis': 'y', 'name': 'rate', 'mode': 'lines',
+                'marker': {'color': 'royalblue', 'size': 6,
+                           'symbol': 'circle-open'},
+                'line': {'width': 2},
+                'filter': "df['WWIR_W1'] > 0",
+            },
+        }
+        ad1 = {'y': {'title': 'rate', 'color': 'dodgerblue'}}
+        fig = multiplot(df, vd1, ad1, x='index')
+
+        vd2 = {
+            'WBHP_W1': {
+                'yaxis': 'y2', 'name': 'BHP',
+                'mode': 'lines', 'line': {'color': 'red'},
+            },
+        }
+        ad2 = {'y2': {'title': 'pressure', 'color': 'red'}}
+        fig = multiplot(df, vd2, ad2, fig=fig, renderer='browser')
     '''
+    # --- handle pd.Series input ------------------------------------------
+    if isinstance(df, pd.Series):
+        df = df.to_frame()
+
+    # --- default vectors: plot every column as markers on y ---------------
+    if vectors is None:
+        vectors = {
+            col: {'yaxis': 'y', 'mode': 'markers'}
+            for col in df.columns if col != x
+        }
+        axes = axes or {'y': {}}
+        print('auto-generated vectors:')
+        print(vectors)
+        print('auto-generated axes:')
+        print(axes)
+
     if fig is None:
-        fig = go.Figure()   
+        fig = go.Figure()
     else:
-        # to avoid changes in fig
         fig = copy.deepcopy(fig)
-        
+
     vd = copy.deepcopy(vectors)
     ad = copy.deepcopy(axes)
-      
-    for n,v in enumerate(vd):  
-        
-        xx = df.index if x=='index' else df[x]
+
+    for n, v in enumerate(vd):
+
+        xx = df.index if x == 'index' else df[x]
         yy = df[v]
-        
-        # back compatibility
+
+        # back-compatibility: 'axis' -> 'yaxis'
         if vd[v].get('axis') is not None:
             vd[v]['yaxis'] = vd[v].pop('axis')
-        
+
         if vd[v].get('filter') is not None:
-            fltr = vd[v].get('filter', None)
-            fltr = eval(fltr)
+            fltr = eval(vd[v].pop('filter'))
             xx = xx[fltr]
             yy = yy[fltr]
-            del vd[v]['filter'], fltr
 
         vd[v]['name'] = vd[v].get('name', v)
-        
-        fig.add_trace(
-            go.Scattergl(
-                x = xx, y = yy, 
-                **vd[v]
-            ))       
-    
+
+        fig.add_trace(go.Scattergl(x=xx, y=yy, **vd[v]))
+
     layout_dict = fig['layout'].to_plotly_json()
-    yaxis = layout_dict.get('yaxis',{})
+
+    yaxis = layout_dict.get('yaxis', {})
     if 'y' in ad:
         yaxis = {**yaxis, **ad['y']}
-        if yaxis.get('titlefont') is None: 
-            yaxis['titlefont']={'color': yaxis.get('color')}
-        if yaxis.get('tickfont')  is None: 
-            yaxis['tickfont']= {'color': yaxis.get('color')}        
-        
-    yaxis2 = layout_dict.get('yaxis2',{})
+        if yaxis.get('title_font') is None:
+            yaxis['title_font'] = {'color': yaxis.get('color')}
+        if yaxis.get('tickfont') is None:
+            yaxis['tickfont'] = {'color': yaxis.get('color')}
+
+    yaxis2 = layout_dict.get('yaxis2', {})
     if 'y2' in ad:
-        defaults=dict(anchor="free", overlaying="y", \
-                      side="right", position=1.0, showgrid = False) 
+        defaults = dict(anchor='free', overlaying='y',
+                        side='right', position=1.0, showgrid=False)
         yaxis2 = {**defaults, **yaxis2, **ad['y2']}
-        if yaxis2.get('titlefont') is None: 
-            yaxis2['titlefont']={'color': yaxis2.get('color')}
-        if yaxis2.get('tickfont')  is None: 
-            yaxis2['tickfont']= {'color': yaxis2.get('color')}
-       
-    yaxis3 = layout_dict.get('yaxis3',{})
+        if yaxis2.get('title_font') is None:
+            yaxis2['title_font'] = {'color': yaxis2.get('color')}
+        if yaxis2.get('tickfont') is None:
+            yaxis2['tickfont'] = {'color': yaxis2.get('color')}
+
+    yaxis3 = layout_dict.get('yaxis3', {})
     if 'y3' in ad:
-        defaults=dict(anchor="free", overlaying="y", \
-                      side="right", position=0.0, showgrid = False)
+        defaults = dict(anchor='free', overlaying='y',
+                        side='right', position=0.0, showgrid=False)
         yaxis3 = {**defaults, **yaxis3, **ad['y3']}
-        if yaxis3.get('titlefont') is None: 
-            yaxis3['titlefont']={'color': yaxis3.get('color')}
-        if yaxis3.get('tickfont')  is None: 
-            yaxis3['tickfont']= {'color': yaxis3.get('color')}
-        
-    yaxis4 = layout_dict.get('yaxis4',{})
-    if 'y4' in ad:    
-        defaults=dict(anchor="free", overlaying="y", side="left", \
-                      position=1.0, showgrid = False)
+        if yaxis3.get('title_font') is None:
+            yaxis3['title_font'] = {'color': yaxis3.get('color')}
+        if yaxis3.get('tickfont') is None:
+            yaxis3['tickfont'] = {'color': yaxis3.get('color')}
+
+    yaxis4 = layout_dict.get('yaxis4', {})
+    if 'y4' in ad:
+        defaults = dict(anchor='free', overlaying='y',
+                        side='left', position=1.0, showgrid=False)
         yaxis4 = {**defaults, **yaxis4, **ad['y4']}
-        if yaxis4.get('titlefont') is None: 
-            yaxis4['titlefont']={'color': yaxis4.get('color')}
-        if yaxis4.get('tickfont')  is None: 
-            yaxis4['tickfont'] ={'color': yaxis4.get('color')}
-        
+        if yaxis4.get('title_font') is None:
+            yaxis4['title_font'] = {'color': yaxis4.get('color')}
+        if yaxis4.get('tickfont') is None:
+            yaxis4['tickfont'] = {'color': yaxis4.get('color')}
+
     fig.update_layout(
-        template='plotly_white',    
-        yaxis = yaxis, yaxis2 = yaxis2, yaxis3 = yaxis3, yaxis4 = yaxis4,
-        # hovermode = 'x unified',
-        modebar_add=['toggleHover','drawline', 'drawopenpath', 'drawclosedpath',
-                     'drawcircle', 'drawrect','eraseshape','toggleSpikelines'], 
-        legend=dict(orientation="v", yanchor="middle", \
-                    y=0.5, xanchor="left", x=1.07, groupclick="toggleitem"),
-        # font_size = 14,    
+        template='plotly_white',
+        yaxis=yaxis, yaxis2=yaxis2, yaxis3=yaxis3, yaxis4=yaxis4,
+        modebar_add=['toggleHover', 'drawline', 'drawopenpath',
+                     'drawclosedpath', 'drawcircle', 'drawrect',
+                     'eraseshape', 'toggleSpikelines'],
+        legend=dict(orientation='v', yanchor='middle',
+                    y=0.5, xanchor='left', x=1.07, groupclick='toggleitem'),
     )
-    
+
     # user-defined layout parameters
     fig.update_layout(layout_params)
 
-    if isinstance(write_html,str):
-        fig.write_html(write_html)
+    if isinstance(write_html, str):
+        fig.write_html(write_html, auto_open=auto_open)
 
     if renderer is not None:
         fig.show(renderer=renderer)
