@@ -36,11 +36,8 @@ def read_pickle(file_path):
         foo = pickle.load(fff)
     return foo
 
-def estimate_bhp(fluid='CO2', thp=54.996991, tvd=1000,
-                 degC=20,
-                 all_points=False,
-                 max_abs_error=1e-7,
-                 num_points=None,
+def estimate_bhp(fluid='CO2', thp=50.0, tvd=1000.0, degC=20.0,
+                 all_points=False, max_abs_error=1e-7, num_points=None,
                  max_iter=10):
     '''
     estimate BHP as THP + column weight (i.e. ignoring friction)
@@ -69,7 +66,7 @@ def estimate_bhp(fluid='CO2', thp=54.996991, tvd=1000,
         BHP: float
     '''
 
-    table = get_fluid_properties(fluid, degC)
+    table = get_fluid_properties(fluid, degC=degC)
     den_func = interp1d(table['Pressure (bar)'], table['Density (kg/m3)'])
 
     if num_points is None:
