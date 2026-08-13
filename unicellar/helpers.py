@@ -38,7 +38,7 @@ def read_pickle(file_path):
 
 def estimate_bhp(fluid='CO2', thp=50.0, tvd=1000.0, degC=20.0,
                  all_points=False, max_abs_error=1e-7, num_points=None,
-                 max_iter=10):
+                 max_iter=10, pressure_duplicates='adjust'):
     '''
     estimate BHP as THP + column weight (i.e. ignoring friction)
 
@@ -57,6 +57,11 @@ def estimate_bhp(fluid='CO2', thp=50.0, tvd=1000.0, degC=20.0,
     num_points: int
         number of discretization points (>1)
         Default: round(tvd) + 1
+    pressure_duplicates : bool, str
+        how get_fluid_properties() should handle duplicated pressures
+        near the critical point; must not be True, since leaving
+        duplicated pressures in place breaks the density interpolation
+        (see get_fluid_properties)
 
     Returns
     ----------
@@ -65,8 +70,13 @@ def estimate_bhp(fluid='CO2', thp=50.0, tvd=1000.0, degC=20.0,
     else:
         BHP: float
     '''
+    if pressure_duplicates == True:
+        raise ValueError(
+            'pressure_duplicates==True is not allowed here: duplicated '
+            'pressures ruin the density interpolation. Use False or "adjust".')
 
-    table = get_fluid_properties(fluid, degC=degC)
+    table = get_fluid_properties(
+        fluid, degC=degC, pressure_duplicates=pressure_duplicates)
     den_func = interp1d(table['Pressure (bar)'], table['Density (kg/m3)'])
 
     if num_points is None:
@@ -111,7 +121,9 @@ def estimate_thp(fluid='CO2', bhp=130, tvd=1000,
                  all_points=False,
                  max_abs_error=1e-7,
                  num_points=None,
-                 max_iter=10):
+                 max_iter=10,
+                 pressure_duplicates='adjust'
+                 ):
     '''
     estimate THP as BHP - column weight (i.e. ignoring friction)
 
@@ -130,6 +142,11 @@ def estimate_thp(fluid='CO2', bhp=130, tvd=1000,
     num_points: int
         number of discretization points (>1)
         Default: round(tvd) + 1
+    pressure_duplicates : bool, str
+        how get_fluid_properties() should handle duplicated pressures
+        near the critical point; must not be True, since leaving
+        duplicated pressures in place breaks the density interpolation
+        (see get_fluid_properties)
 
     Returns
     ----------
@@ -138,8 +155,13 @@ def estimate_thp(fluid='CO2', bhp=130, tvd=1000,
     else:
         THP: float
     '''
+    if pressure_duplicates == True:
+        raise ValueError(
+            'pressure_duplicates==True is not allowed here: duplicated '
+            'pressures ruin the density interpolation. Use False or "adjust".')
 
-    table = get_fluid_properties(fluid, degC = degC)
+    table = get_fluid_properties(
+        fluid, degC=degC, pressure_duplicates=pressure_duplicates)
     den_func = interp1d(table['Pressure (bar)'], table['Density (kg/m3)'])
 
     if num_points is None:
@@ -236,7 +258,8 @@ def estimate_compression_work(p0=1, p=200, degC=20, fluid='CO2', reload=True):
 
 
 def get_fluid_properties(fluid='CO2', p_min=1, p_max=1011, p_inc=10, degC=20,
-                         den_sc=None, process=True, nist_folder='nist_tables'):
+                         den_sc=None, process=True, pressure_duplicates=False,
+                         nist_folder='nist_tables'):
     '''to fetch fluid property table from NIST Chemistry WebBook [1] and save it
     (by default) in a folder (created if needed inside the current directory)
     
@@ -267,6 +290,14 @@ def get_fluid_properties(fluid='CO2', p_min=1, p_max=1011, p_inc=10, degC=20,
         - SPE: 1 bar and 15 degC, den_sc(CO2) = 1.8472 kg/m3
     process : boolean
         if True => duplicates around critical point are removed
+        (see pressure_duplicates for how they are handled)
+    pressure_duplicates : bool, str
+        how to handle duplicated pressures near the critical point
+        (only applied when process==True):
+        - False => duplicates are dropped, keeping the last occurrence
+        - 'adjust' => duplicated pressures are slightly padded (+/- 0.001 bar) 
+        so all rows are kept with unique pressures.
+        - True => duplicates are kept
     nist_folder : str
         folder to save (and then, if needed, to upload NIST tables)
         nist_folder==None => the option is switched off
@@ -353,8 +384,17 @@ def get_fluid_properties(fluid='CO2', p_min=1, p_max=1011, p_inc=10, degC=20,
 
         if process:
             # dropping duplicated pressures near the critical point
-            TT.drop_duplicates(
-                subset=['Pressure (bar)'], keep='last', inplace=True)
+            if pressure_duplicates == False:
+                TT.drop_duplicates(
+                    subset=['Pressure (bar)'], keep='last', inplace=True)
+            elif pressure_duplicates == 'adjust':
+                # to slightly adjust duplicated points around critical pressures
+                ii = TT['Pressure (bar)'].duplicated(keep=False)
+                DD = TT.loc[ii, 'Pressure (bar)']
+                pad = 0.001
+                TT.loc[ii, 'Pressure (bar)'] += np.linspace(-pad, pad, len(DD))
+            else: # incl. True
+                pass
 
         # adding formation volume factor (RC/SC)
         if den_sc is not None:
