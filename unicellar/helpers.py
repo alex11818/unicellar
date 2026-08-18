@@ -38,7 +38,7 @@ def read_pickle(file_path):
 
 def estimate_bhp(fluid='CO2', thp=50.0, tvd=1000.0, degC=20.0,
                  all_points=False, max_abs_error=1e-7, num_points=None,
-                 max_iter=10, pressure_duplicates='adjust'):
+                 max_iter=10, pressure_duplicates='adjust', p_max=1011):
     '''
     estimate BHP as THP + column weight (i.e. ignoring friction)
 
@@ -62,6 +62,10 @@ def estimate_bhp(fluid='CO2', thp=50.0, tvd=1000.0, degC=20.0,
         near the critical point; must not be True, since leaving
         duplicated pressures in place breaks the density interpolation
         (see get_fluid_properties)
+    p_max : float, int
+        maximum pressure (bar) passed to get_fluid_properties(); raise
+        this for ultra-high-pressure wells where BHP exceeds the default 
+        (1011 bar).
 
     Returns
     ----------
@@ -76,7 +80,7 @@ def estimate_bhp(fluid='CO2', thp=50.0, tvd=1000.0, degC=20.0,
             'pressures ruin the density interpolation. Use False or "adjust".')
 
     table = get_fluid_properties(
-        fluid, degC=degC, pressure_duplicates=pressure_duplicates)
+        fluid, degC=degC, pressure_duplicates=pressure_duplicates, p_max=p_max)
     den_func = interp1d(table['Pressure (bar)'], table['Density (kg/m3)'])
 
     if num_points is None:
@@ -122,7 +126,8 @@ def estimate_thp(fluid='CO2', bhp=130, tvd=1000,
                  max_abs_error=1e-7,
                  num_points=None,
                  max_iter=10,
-                 pressure_duplicates='adjust'
+                 pressure_duplicates='adjust',
+                 p_max=1011
                  ):
     '''
     estimate THP as BHP - column weight (i.e. ignoring friction)
@@ -147,6 +152,10 @@ def estimate_thp(fluid='CO2', bhp=130, tvd=1000,
         near the critical point; must not be True, since leaving
         duplicated pressures in place breaks the density interpolation
         (see get_fluid_properties)
+    p_max : float, int
+        maximum pressure (bar) passed to get_fluid_properties(); raise
+        this for ultra-high-pressure wells where BHP exceeds the default
+        (1011 bar)
 
     Returns
     ----------
@@ -161,7 +170,7 @@ def estimate_thp(fluid='CO2', bhp=130, tvd=1000,
             'pressures ruin the density interpolation. Use False or "adjust".')
 
     table = get_fluid_properties(
-        fluid, degC=degC, pressure_duplicates=pressure_duplicates)
+        fluid, degC=degC, pressure_duplicates=pressure_duplicates, p_max=p_max)
     den_func = interp1d(table['Pressure (bar)'], table['Density (kg/m3)'])
 
     if num_points is None:
@@ -193,10 +202,22 @@ def estimate_thp(fluid='CO2', bhp=130, tvd=1000,
         rho_arr.append(rho)
 
     if all_points:
-        return pd.DataFrame(
+        df=pd.DataFrame(
             data={'depth (m)': z_arr,
                   'density (kg/m3)': rho_arr,
                   'pressure (bar)': p_arr})
+        # legacy files may have viscosity in both units, so let's be permissive
+        if 'Viscosity (cP)' in table.columns:
+            df['viscosity (cP)'] =\
+                interp1d(table['Pressure (bar)'], table['Viscosity (cP)'])\
+                    (df['pressure (bar)'])
+        elif 'Viscosity (uPa*s)' in table.columns:
+            df['viscosity (cP)'] =\
+                interp1d(table['Pressure (bar)'], table['Viscosity (uPa*s)'])\
+                    (df['pressure (bar)'])/1000
+        else:
+            warn('viscosity is not found in the NIST table')
+        return df
     else:
         return p
 
