@@ -38,7 +38,8 @@ def read_pickle(file_path):
 
 def estimate_bhp(fluid='CO2', thp=50.0, tvd=1000.0, degC=20.0,
                  all_points=False, max_abs_error=1e-7, num_points=None,
-                 max_iter=10, pressure_duplicates='adjust', p_max=1011):
+                 max_iter=10, pressure_duplicates='adjust', p_max=1011, 
+                 nist_folder='nist_tables'):
     '''
     estimate BHP as THP + column weight (i.e. ignoring friction)
 
@@ -66,6 +67,9 @@ def estimate_bhp(fluid='CO2', thp=50.0, tvd=1000.0, degC=20.0,
         maximum pressure (bar) passed to get_fluid_properties(); raise
         this for ultra-high-pressure wells where BHP exceeds the default 
         (1011 bar).
+    nist_folder : str
+        folder for `get_fluid_properties` to cache NIST tables to reuse them 
+        afterwards. nist_folder==None => the option is switched off  
 
     Returns
     ----------
@@ -80,7 +84,8 @@ def estimate_bhp(fluid='CO2', thp=50.0, tvd=1000.0, degC=20.0,
             'pressures ruin the density interpolation. Use False or "adjust".')
 
     table = get_fluid_properties(
-        fluid, degC=degC, pressure_duplicates=pressure_duplicates, p_max=p_max)
+        fluid, degC=degC, pressure_duplicates=pressure_duplicates, p_max=p_max,
+        nist_folder=nist_folder)
     den_func = interp1d(table['Pressure (bar)'], table['Density (kg/m3)'])
 
     if num_points is None:
@@ -127,7 +132,8 @@ def estimate_thp(fluid='CO2', bhp=130, tvd=1000,
                  num_points=None,
                  max_iter=10,
                  pressure_duplicates='adjust',
-                 p_max=1011
+                 p_max=1011,
+                 nist_folder='nist_tables'
                  ):
     '''
     estimate THP as BHP - column weight (i.e. ignoring friction)
@@ -156,6 +162,9 @@ def estimate_thp(fluid='CO2', bhp=130, tvd=1000,
         maximum pressure (bar) passed to get_fluid_properties(); raise
         this for ultra-high-pressure wells where BHP exceeds the default
         (1011 bar)
+    nist_folder : str
+        folder for `get_fluid_properties` to cache NIST tables to reuse them 
+        afterwards. nist_folder==None => the option is switched off    
 
     Returns
     ----------
@@ -170,7 +179,8 @@ def estimate_thp(fluid='CO2', bhp=130, tvd=1000,
             'pressures ruin the density interpolation. Use False or "adjust".')
 
     table = get_fluid_properties(
-        fluid, degC=degC, pressure_duplicates=pressure_duplicates, p_max=p_max)
+        fluid, degC=degC, pressure_duplicates=pressure_duplicates, p_max=p_max,
+        nist_folder=nist_folder)
     den_func = interp1d(table['Pressure (bar)'], table['Density (kg/m3)'])
 
     if num_points is None:
@@ -222,7 +232,8 @@ def estimate_thp(fluid='CO2', bhp=130, tvd=1000,
         return p
 
 
-def estimate_compression_work(p0=1, p=200, degC=20, fluid='CO2', reload=True):
+def estimate_compression_work(p0=1, p=200, degC=20, fluid='CO2', reload=True,
+                              p_inc=10, p_max = None):
     '''
     estimate minimal (specific) work required by isothermal compressor
     (to compress and pump 1kg of FLUID from P0 to P bar pressure at temperature DEGC)
@@ -241,7 +252,10 @@ def estimate_compression_work(p0=1, p=200, degC=20, fluid='CO2', reload=True):
     reload : bool
         (re)use/save standardized NIST table (if possible) to avoid 
         excessive requests to NIST webpage
-
+    p_inc : float
+        pressure increment (bar) to fetch NIST tables by `get_fluid_properties`
+    p_max : float
+        maximal pressure (bar) of NIST table (passed to `get_fluid_properties`)
     Returns
     -------
     w : float, ndarray 
@@ -252,13 +266,13 @@ def estimate_compression_work(p0=1, p=200, degC=20, fluid='CO2', reload=True):
     if isinstance(p, float) or isinstance(p, int):
         p = np.array([p])
 
-    p_max = max(p)
-    if p_max <= 1011 and p0 == 1 and reload:
+    if p_max == None: p_max = max(p)
+    if p_max <= 1011 and p0 == 1 and p_inc == 10 and reload:
         table = get_fluid_properties(
             fluid, p_min=1, p_max=1011, p_inc=10, degC=degC)
     else:
         table = get_fluid_properties(
-            fluid, p_min=p0, p_max=p_max, p_inc=10, degC=degC)
+            fluid, p_min=p0, p_max=p_max, p_inc=p_inc, degC=degC)
 
     h_func = interp1d(table['Pressure (bar)'], 1000*table['Enthalpy (kJ/kg)'])
     s_func = interp1d(table['Pressure (bar)'], 1000*table['Entropy (J/g*K)'])
@@ -320,8 +334,8 @@ def get_fluid_properties(fluid='CO2', p_min=1, p_max=1011, p_inc=10, degC=20,
         so all rows are kept with unique pressures.
         - True => duplicates are kept
     nist_folder : str
-        folder to save (and then, if needed, to upload NIST tables)
-        nist_folder==None => the option is switched off
+        folder fto cache NIST tables to reuse them afterwards. 
+        nist_folder==None => the option is switched off  
 
     Returns
     -------
